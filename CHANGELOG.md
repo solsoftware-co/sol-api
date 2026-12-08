@@ -1,3 +1,10 @@
+# [1.27.0](https://github.com/solsoftware-co/sol-api/compare/v1.26.0...v1.27.0) (2026-12-08)
+
+
+### Features
+
+* cron rules, lastRunAt PATCH and lookback type for sol-report (SOL-56) ([8ce96b9](https://github.com/solsoftware-co/sol-api/commit/8ce96b9eebc9d250a6b41e826876757855606bb9))
+
 # [1.26.0](https://github.com/solsoftware-co/sol-api/compare/v1.25.0...v1.26.0) (2026-10-20)
 
 
