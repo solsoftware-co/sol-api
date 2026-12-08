@@ -1,0 +1,28 @@
+meta {
+  name: Update Analytics Report
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/v1/clients/{{clientId}}/analytics-reports/00000000-0000-0000-0000-000000000000
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-Key: {{apiKey}}
+}
+
+body:json {
+  {
+    "lastRunAt": "2026-12-08T09:00:00Z"
+  }
+}
+
+docs {
+  Records the occurrence sol-report last sent (SOL-56). lastRunAt is an ISO
+  8601 timestamp with an offset ("Z" or "+09:00"); no other field can be
+  changed. Responds with what Get Analytics Report returns. Another client's
+  report, or a non-UUID id, is a 404; a bad timestamp is a 422.
+}

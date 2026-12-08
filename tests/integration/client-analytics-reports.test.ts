@@ -158,6 +158,29 @@ describe("POST /v1/clients/:clientId/analytics-reports", () => {
     expect((await post(CLIENT_ID, { siteId: UNKNOWN_ID, cron: "weekly", lookback: "last_week" })).status).toBe(422);
   });
 
+  it("returns 422 for a cron that fires more than once a day or never (SOL-56)", async () => {
+    for (const cron of ["0 9,17 * * *", "0 9 31 2 *"]) {
+      expect((await post(CLIENT_ID, { siteId: UNKNOWN_ID, cron, lookback: "last_week" })).status, cron).toBe(422);
+    }
+  });
+
+  it(
+    "rejects a cron that breaks the rule at the database too (analytics_reports_cron_check)",
+    skipIfNoDb(async () => {
+      const db = createDb(DB_URL);
+      await expect(
+        insertAnalyticsReport(db, {
+          client_id: CLIENT_ID,
+          site_id: SITE_ID,
+          enabled: true,
+          cron: "*/15 * * * *",
+          lookback: "last_week",
+          channel_ids: [],
+        })
+      ).rejects.toThrow();
+    })
+  );
+
   it("returns 401 without X-API-Key", async () => {
     expect((await post(CLIENT_ID, { siteId: UNKNOWN_ID, cron: "0 9 * * 2", lookback: "last_week" }, {})).status).toBe(
       401
@@ -180,4 +203,69 @@ describe("GET /v1/clients/:clientId/analytics-reports/:reportId", () => {
       );
     })
   );
+});
+
+describe("PATCH /v1/clients/:clientId/analytics-reports/:reportId (SOL-56)", () => {
+  function patch(clientId: string, reportId: string, body: unknown, init: RequestInit = authed()) {
+    return app.request(
+      `/v1/clients/${clientId}/analytics-reports/${reportId}`,
+      {
+        ...init,
+        method: "PATCH",
+        headers: { ...(init.headers as Record<string, string>), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      TEST_ENV
+    );
+  }
+
+  async function createReport(): Promise<{ id: string; lastRunAt: string | null }> {
+    const res = await post(CLIENT_ID, { siteId: SITE_ID, cron: "0 9 * * 2", lookback: "last_week" });
+    return ((await res.json()) as any).data;
+  }
+
+  it(
+    "records lastRunAt, responding with what GET returns",
+    skipIfNoDb(async () => {
+      const created = await createReport();
+      expect(created.lastRunAt).toBeNull();
+
+      const res = await patch(CLIENT_ID, created.id, { lastRunAt: "2026-12-08T09:00:00+09:00" });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      expect(new Date(body.data.lastRunAt).toISOString()).toBe("2026-12-08T00:00:00.000Z");
+
+      const got = (await (
+        await app.request(`/v1/clients/${CLIENT_ID}/analytics-reports/${created.id}`, authed(), TEST_ENV)
+      ).json()) as any;
+      expect(got.data).toEqual(body.data);
+    })
+  );
+
+  it(
+    "returns 404 for another client's report, an unknown id and a non-UUID id",
+    skipIfNoDb(async () => {
+      const created = await createReport();
+      const body = { lastRunAt: "2026-12-08T00:00:00Z" };
+      expect((await patch(OTHER_CLIENT_ID, created.id, body)).status).toBe(404);
+      expect((await patch(CLIENT_ID, UNKNOWN_ID, body)).status).toBe(404);
+      expect((await patch(CLIENT_ID, "nope", body)).status).toBe(404);
+
+      // The other client's 404 didn't touch the row.
+      const got = (await (
+        await app.request(`/v1/clients/${CLIENT_ID}/analytics-reports/${created.id}`, authed(), TEST_ENV)
+      ).json()) as any;
+      expect(got.data.lastRunAt).toBeNull();
+    })
+  );
+
+  it("returns 422 for a bad timestamp or unknown fields", async () => {
+    for (const body of [{ lastRunAt: "yesterday" }, { lastRunAt: "2026-12-08T00:00:00" }, {}, { enabled: false }]) {
+      expect((await patch(CLIENT_ID, UNKNOWN_ID, body)).status, JSON.stringify(body)).toBe(422);
+    }
+  });
+
+  it("returns 401 without X-API-Key", async () => {
+    expect((await patch(CLIENT_ID, UNKNOWN_ID, { lastRunAt: "2026-12-08T00:00:00Z" }, {})).status).toBe(401);
+  });
 });

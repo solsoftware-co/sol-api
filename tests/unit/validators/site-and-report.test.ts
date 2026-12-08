@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSiteSchema } from "../../../src/validators/site.js";
-import { createAnalyticsReportSchema } from "../../../src/validators/analytics-report.js";
+import { createAnalyticsReportSchema, updateAnalyticsReportSchema } from "../../../src/validators/analytics-report.js";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -53,13 +53,41 @@ describe("createAnalyticsReportSchema", () => {
     expect(result.success && result.data).toMatchObject({ enabled: true, channelIds: [] });
   });
 
-  it("accepts common 5-field crons and rejects anything else", () => {
-    for (const cron of ["0 9 * * 2", "*/15 * * * *", "0 8 1 * *", "30 6 * * 1-5", "0 9,17 * * *"]) {
-      expect(createAnalyticsReportSchema.safeParse({ ...base, cron }).success).toBe(true);
+  it("accepts crons that fire at most once a day", () => {
+    for (const cron of ["0 9 * * 2", "0 8 1 * *", "30 6 * * 1-5", "0 9 1,15 * *", "0 9 */2 * *", "0 0 29 2 *", "05 09 * * 2"]) {
+      expect(createAnalyticsReportSchema.safeParse({ ...base, cron }).success, cron).toBe(true);
     }
-    for (const cron of ["0 9 * *", "0 9 * * 2 2026", "@weekly", "0 9 * * TUE", ""]) {
-      expect(createAnalyticsReportSchema.safeParse({ ...base, cron }).success).toBe(false);
+  });
+
+  it("rejects crons that can fire more than once a day (SOL-56)", () => {
+    for (const cron of ["* * * * *", "*/15 * * * *", "0 9,17 * * *", "0 9-17 * * *", "0,30 9 * * *", "0 */2 * * *"]) {
+      expect(createAnalyticsReportSchema.safeParse({ ...base, cron }).success, cron).toBe(false);
     }
+  });
+
+  it("rejects crons that never fire, are out of range or aren't 5 numeric fields", () => {
+    for (const cron of [
+      "0 9 31 2 *", // never fires
+      "0 9 30 2 *",
+      "60 9 * * *", // out of range
+      "0 24 * * *",
+      "0 9 32 * *",
+      "0 9 * 13 *",
+      "0 9 * *", // 4 fields
+      "0 0 9 * * *", // 6 fields (would read as seconds)
+      "@weekly",
+      "0 9 * * TUE", // names
+      "0 9 L * *", // croner extensions
+      "0 9 * * +1",
+      "",
+    ]) {
+      expect(createAnalyticsReportSchema.safeParse({ ...base, cron }).success, cron).toBe(false);
+    }
+  });
+
+  it("stores the cron with single spaces", () => {
+    const result = createAnalyticsReportSchema.safeParse({ ...base, cron: "  0   9 *\t* 2 " });
+    expect(result.success && result.data.cron).toBe("0 9 * * 2");
   });
 
   it("only accepts the lookbacks the database allows", () => {
@@ -72,5 +100,26 @@ describe("createAnalyticsReportSchema", () => {
   it("rejects a repeated channel and a non-UUID site", () => {
     expect(createAnalyticsReportSchema.safeParse({ ...base, channelIds: [ID, ID.toUpperCase()] }).success).toBe(false);
     expect(createAnalyticsReportSchema.safeParse({ ...base, siteId: "nope" }).success).toBe(false);
+  });
+});
+
+describe("updateAnalyticsReportSchema", () => {
+  it("accepts an ISO timestamp with an offset", () => {
+    for (const lastRunAt of ["2026-12-07T09:00:00Z", "2026-12-07T09:00:00.000Z", "2026-12-07T18:00:00+09:00"]) {
+      expect(updateAnalyticsReportSchema.safeParse({ lastRunAt }).success, lastRunAt).toBe(true);
+    }
+  });
+
+  it("rejects a timestamp without an offset, a non-timestamp, a missing field and unknown fields", () => {
+    for (const body of [
+      { lastRunAt: "2026-12-07T09:00:00" },
+      { lastRunAt: "2026-12-07" },
+      { lastRunAt: "yesterday" },
+      { lastRunAt: null },
+      {},
+      { lastRunAt: "2026-12-07T09:00:00Z", enabled: false },
+    ]) {
+      expect(updateAnalyticsReportSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
   });
 });

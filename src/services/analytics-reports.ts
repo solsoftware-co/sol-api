@@ -4,10 +4,12 @@ import {
   listReportChannelIds,
   getClientAnalyticsReport,
   insertAnalyticsReport,
+  updateAnalyticsReportLastRunAt,
 } from "../repositories/analytics-reports.js";
 import { findMissingIds, InvalidReferencesError } from "../repositories/references.js";
 import { sites, channels } from "../lib/schema.js";
-import type { CreateAnalyticsReportInput } from "../validators/analytics-report.js";
+import type { Lookback } from "../lib/schema.js";
+import type { CreateAnalyticsReportInput, UpdateAnalyticsReportInput } from "../validators/analytics-report.js";
 
 export { ClientNotFoundError } from "../repositories/clients.js";
 export { InvalidReferencesError } from "../repositories/references.js";
@@ -23,7 +25,7 @@ export interface AnalyticsReportResponse {
   clientTimezone: string;
   enabled: boolean;
   cron: string;
-  lookback: string;
+  lookback: Lookback;
   lastRunAt: string | null;
   channelIds: string[];
 }
@@ -93,3 +95,17 @@ export async function createAnalyticsReport(
   return report;
 }
 
+
+// Today only lastRunAt, which sol-report writes after each send. Responds with
+// what GET /analytics-reports/:id returns, or null for a report that isn't
+// this client's.
+export async function updateAnalyticsReport(
+  db: Db,
+  clientId: string,
+  reportId: string,
+  input: UpdateAnalyticsReportInput
+): Promise<AnalyticsReportResponse | null> {
+  const updated = await updateAnalyticsReportLastRunAt(db, clientId, reportId, input.lastRunAt);
+  if (!updated) return null;
+  return getAnalyticsReport(db, clientId, reportId);
+}
