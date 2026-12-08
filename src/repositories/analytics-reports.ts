@@ -1,6 +1,7 @@
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { analytics_reports, analytics_report_channels, sites, clients, channels } from "../lib/schema.js";
+import type { Lookback } from "../lib/schema.js";
 import type { Db } from "../lib/db.js";
 import { pgErrorCode, pgErrorConstraint } from "../lib/pg-errors.js";
 import { ClientNotFoundError } from "./clients.js";
@@ -15,7 +16,7 @@ export interface AnalyticsReportRow {
   client_timezone: string;
   enabled: boolean;
   cron: string;
-  lookback: string;
+  lookback: Lookback;
   last_run_at: string | null;
 }
 
@@ -83,12 +84,28 @@ export async function getClientAnalyticsReport(
   return rows[0] ?? null;
 }
 
+// Records the occurrence sol-report last sent (SOL-56). Client-scoped: another
+// client's report matches no row, so the caller gets null and answers 404.
+export async function updateAnalyticsReportLastRunAt(
+  db: Db,
+  clientId: string,
+  reportId: string,
+  lastRunAt: string
+): Promise<boolean> {
+  const rows = await db
+    .update(analytics_reports)
+    .set({ last_run_at: lastRunAt, updated_at: sql`now()` })
+    .where(and(eq(analytics_reports.id, reportId), eq(analytics_reports.client_id, clientId)))
+    .returning({ id: analytics_reports.id });
+  return rows.length > 0;
+}
+
 export interface NewAnalyticsReport {
   client_id: string;
   site_id: string;
   enabled: boolean;
   cron: string;
-  lookback: string;
+  lookback: Lookback;
   channel_ids: string[];
 }
 

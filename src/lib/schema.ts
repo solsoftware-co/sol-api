@@ -370,14 +370,21 @@ export const form_api_keys = pgTable("form_api_keys", {
 // duration ("rolling 30 days" vs "previous calendar month" is otherwise
 // ambiguous). Deliberately not named "window" — that's a reserved word in
 // Postgres. last_run_at lets a fixed-interval scheduler tick skip reports it
-// already sent.
+// already sent; sol-report writes it after each send (SOL-56).
+// cron fires at most once a day and must fire: analytics_reports_cron_check
+// holds the shape (src/lib/cron.ts REPORT_CRON_SHAPE), and the API also parses
+// it with the library sol-report schedules with.
+// Matches analytics_reports_lookback_check below.
+export const LOOKBACKS = ["last_week", "last_month", "last_7_days", "last_28_days"] as const;
+export type Lookback = (typeof LOOKBACKS)[number];
+
 export const analytics_reports = pgTable("analytics_reports", {
   id: uuid("id").primaryKey().defaultRandom(),
   client_id: text("client_id").notNull(),
   site_id: uuid("site_id").notNull(),
   enabled: boolean("enabled").notNull().default(true),
   cron: text("cron").notNull(),
-  lookback: text("lookback").notNull(),
+  lookback: text("lookback").$type<Lookback>().notNull(),
   last_run_at: timestamp("last_run_at", { withTimezone: true, mode: "string" }),
   created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
@@ -396,6 +403,10 @@ export const analytics_reports = pgTable("analytics_reports", {
   check(
     "analytics_reports_lookback_check",
     sql`${table.lookback} IN ('last_week', 'last_month', 'last_7_days', 'last_28_days')`
+  ),
+  check(
+    "analytics_reports_cron_check",
+    sql`${table.cron} ~ '^[0-5]?[0-9] ([01]?[0-9]|2[0-3]) [0-9*,/-]+ [0-9*,/-]+ [0-9*,/-]+$'`
   ),
 ]);
 

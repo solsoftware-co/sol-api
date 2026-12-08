@@ -199,7 +199,7 @@ erDiagram
         text client_id FK
         uuid site_id FK
         boolean enabled
-        text cron "read in the client's timezone"
+        text cron "read in the client's timezone; fires at most once a day (SOL-56)"
         text lookback "'last_week' | 'last_month' | 'last_7_days' | 'last_28_days'"
         timestamptz last_run_at
     }
@@ -427,7 +427,12 @@ Replaces the dropped `SITE.analytics_recipients`/`analytics_reports_enabled` wit
 has its own schedule (`cron`, in the client's timezone), period (`lookback`, a named preset
 rather than a raw duration) and channels. The column is `lookback`, not `window` — `window`
 is a reserved word in Postgres. `last_run_at` lets a fixed-interval scheduler tick skip
-reports it already sent.
+reports it already sent; sol-report writes it through `PATCH .../analytics-reports/:id` (SOL-56).
+
+`cron` fires at most once a day and must fire (SOL-56): minute and hour are single numbers, the
+other fields take numbers and `* , / -` only. `analytics_reports_cron_check` (migration `0015`)
+holds that shape; the API also parses the cron with `croner`, the library sol-report schedules
+with (same pinned version, `mode: "5-part"`, `domAndDow: false`), and rejects one that never fires.
 
 `0010` created one per site, linked to an "Analytics: <site>" email channel holding the
 old recipients — or, when there were none, to the client's "Client email" channel (where the
